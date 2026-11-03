@@ -1,0 +1,2 @@
+[console_scripts]
+rea = rea.cli:main
