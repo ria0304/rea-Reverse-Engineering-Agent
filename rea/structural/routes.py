@@ -1,4 +1,5 @@
 from pathlib import Path
+from rea.structural.controllers import extract_controller_exports
 from typing import Any
 
 import tree_sitter_javascript
@@ -164,6 +165,8 @@ def analyze_express_routes(project_root: str | Path) -> dict:
     entry_tree = parser.parse(entry_source)
     mounts = _router_mounts(entry_tree.root_node, entry_source)
 
+    controller_exports = extract_controller_exports(backend / "Controller")
+
     results = []
 
     for route_file in sorted((backend / "Routes").glob("*.js")):
@@ -204,6 +207,43 @@ def analyze_express_routes(project_root: str | Path) -> dict:
                 if handler in imports
             }
 
+            resolved_controllers = []
+            unresolved_controllers = []
+
+            for handler in route["controllers"]:
+                module_path = imports.get(handler)
+                export = controller_exports.get(handler)
+
+                if module_path is None or export is None:
+                    unresolved_controllers.append(handler)
+                    continue
+
+                controller_path = (
+                    route_file.parent / module_path
+                ).resolve()
+
+                try:
+                    relative_controller_path = (
+                        controller_path.relative_to(root_path).as_posix()
+                    )
+                except ValueError:
+                    unresolved_controllers.append(handler)
+                    continue
+
+                if (
+                    relative_controller_path != export["controller_file"]
+                    or not controller_path.is_file()
+                ):
+                    unresolved_controllers.append(handler)
+                    continue
+
+                resolved_controllers.append({
+                    "handler": handler,
+                    **export,
+                })
+
+            route["resolved_controllers"] = resolved_controllers
+            route["unresolved_controllers"] = unresolved_controllers
             route["router_prefix"] = prefix
             results.append(route)
 
