@@ -9,9 +9,16 @@ from .imports import extract_imports
 from .manifests import parse_manifests
 from .scanner import scan_repository
 
-def analyze_repository(root: str | Path, max_file_mb: int = 2):
+def analyze_repository(
+    root: str | Path,
+    max_file_mb: int = 2,
+    max_large_file_mb: int = 10,
+):
     root = Path(root).expanduser().resolve(strict=True)
-    config = ScanConfig(max_file_bytes=max_file_mb * 1024 * 1024)
+    config = ScanConfig(
+        max_file_bytes=int(max_file_mb * 1024 * 1024),
+        max_large_file_bytes=int(max_large_file_mb * 1024 * 1024),
+    )
     records, contents, warnings = scan_repository(root, config)
 
     languages = Counter(
@@ -39,6 +46,14 @@ def analyze_repository(root: str | Path, max_file_mb: int = 2):
         "summary": {
             "total_files": len(records),
             "text_files_read": len(contents),
+            "large_files_processed": sum(
+                item["content_status"] == "read_large"
+                for item in records
+            ),
+            "large_files_skipped": sum(
+                item["content_status"] == "skipped_size_limit"
+                for item in records
+            ),
             "source_files": source_count,
             "total_size_bytes": total_bytes,
             "manifest_count": len(manifests),
