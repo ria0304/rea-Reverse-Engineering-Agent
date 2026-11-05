@@ -1,5 +1,7 @@
-from pydantic import BaseModel, Field
 from typing import Any
+
+from pydantic import BaseModel, Field
+
 
 class AnalyzeRequest(BaseModel):
     path: str = Field(min_length=1, description="Absolute or relative path to a local repository.")
@@ -37,4 +39,5 @@ class AnalysisReport(BaseModel):
     manifests: list[dict[str, Any]]
     dependencies: list[DependencyRecord]
     imports: list[ImportRecord]
+    javascript_analysis: dict[str, Any] = Field(default_factory=dict)
     warnings: list[str]

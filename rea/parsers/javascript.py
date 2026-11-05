@@ -7,7 +7,6 @@ from typing import Any
 import tree_sitter_javascript
 from tree_sitter import Language, Parser
 
-
 JS_LANGUAGE = Language(tree_sitter_javascript.language())
 SUPPORTED_EXTENSIONS = {".js", ".jsx", ".mjs", ".cjs"}
 
@@ -15,10 +14,13 @@ _parser = Parser(JS_LANGUAGE)
 
 
 def _walk(node):
-    """Yield a syntax-tree node and all its descendants."""
-    yield node
-    for child in node.children:
-        yield from _walk(child)
+    """Iteratively yield a syntax-tree node and its descendants in source order."""
+    stack = [node]
+
+    while stack:
+        current = stack.pop()
+        yield current
+        stack.extend(reversed(current.children))
 
 
 def _text(node, source: bytes) -> str:
@@ -27,16 +29,13 @@ def _text(node, source: bytes) -> str:
 
 def _name_for_node(node, source: bytes) -> str | None:
     """Find the declared name associated with a function or class node."""
-    if node.type in {"function_declaration", "generator_function_declaration",
-                     "class_declaration"}:
-        name_node = node.child_by_field_name("name")
-        return _text(name_node, source) if name_node else None
-
-    if node.type == "method_definition":
-        name_node = node.child_by_field_name("name")
-        return _text(name_node, source) if name_node else None
-
-    if node.type == "variable_declarator":
+    if node.type in {
+        "function_declaration",
+        "generator_function_declaration",
+        "class_declaration",
+        "method_definition",
+        "variable_declarator",
+    }:
         name_node = node.child_by_field_name("name")
         return _text(name_node, source) if name_node else None
 
@@ -74,12 +73,16 @@ def _hook_calls(node, source: bytes) -> list[dict[str, Any]]:
 
 def _is_exported(node) -> bool:
     parent = node.parent
+
     while parent is not None:
         if parent.type == "export_statement":
             return True
+
         if parent.type in {"program", "statement_block"}:
             break
+
         parent = parent.parent
+
     return False
 
 
@@ -104,8 +107,11 @@ def _function_records(root, source: bytes, file_path: str) -> list[dict[str, Any
 
         elif node.type == "variable_declarator":
             value = node.child_by_field_name("value")
+
             if value is not None and value.type in {
-                "arrow_function", "function_expression", "generator_function",
+                "arrow_function",
+                "function_expression",
+                "generator_function",
             }:
                 name = _name_for_node(node, source)
                 kind = "arrow_function" if value.type == "arrow_function" else "function"
@@ -146,10 +152,13 @@ def _class_records(root, source: bytes, file_path: str) -> list[dict[str, Any]]:
             continue
 
         methods = []
+
         for child in _walk(node):
             if child.type != "method_definition":
                 continue
+
             method_name = _name_for_node(child, source)
+
             if method_name:
                 methods.append({
                     "name": method_name,
@@ -170,7 +179,7 @@ def _class_records(root, source: bytes, file_path: str) -> list[dict[str, Any]]:
 
 
 def parse_javascript(source: str, file_path: str = "<memory>") -> dict[str, Any]:
-    """Parse JavaScript/JSX source and extract structural symbols."""
+    """Parse complete JavaScript/JSX source and extract structural symbols."""
     source_bytes = source.encode("utf-8")
     tree = _parser.parse(source_bytes)
     root = tree.root_node
@@ -179,6 +188,7 @@ def parse_javascript(source: str, file_path: str = "<memory>") -> dict[str, Any]
     classes = _class_records(root, source_bytes, file_path)
 
     errors = []
+
     for node in _walk(root):
         if node.type == "ERROR" or node.is_missing:
             errors.append({
@@ -207,7 +217,10 @@ def parse_javascript(source: str, file_path: str = "<memory>") -> dict[str, Any]
     }
 
 
-def parse_javascript_file(path: str | Path, root: str | Path | None = None) -> dict[str, Any]:
+def parse_javascript_file(
+    path: str | Path,
+    root: str | Path | None = None,
+) -> dict[str, Any]:
     """Parse one JavaScript file and report its path relative to root when supplied."""
     path = Path(path)
     display_path = str(path.relative_to(root)) if root else str(path)
